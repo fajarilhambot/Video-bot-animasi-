@@ -7,7 +7,7 @@ import textwrap
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from story import COLORS
+from story import COLORS, HAIRS, HUMANS, SKINS
 
 log = logging.getLogger("animator")
 
@@ -15,6 +15,7 @@ W, H = 640, 360
 FPS = 12
 SCENE_SEC = 10
 GROUND_Y = 270
+LINE = (40, 40, 40)
 
 # (langit atas, langit bawah, tanah)
 THEME_COLORS = {
@@ -45,6 +46,8 @@ FONT = _font(20)
 def _lerp(a, b, t):
     return a + (b - a) * t
 
+
+# ---------------------------------------------------------------- latar
 
 def _background(d: ImageDraw.ImageDraw, theme: str, t: float):
     top, bottom, ground = THEME_COLORS[theme]
@@ -78,64 +81,185 @@ def _background(d: ImageDraw.ImageDraw, theme: str, t: float):
             d.ellipse([x - 45, 110, x + 45, 215], fill=(40, 120, 60))
 
 
-def _face(d, cx, cy, emotion, t):
+# ---------------------------------------------------------------- wajah
+
+def _face(d, cx, cy, emotion, t, s=1.0):
+    """Wajah dengan skala s (1.0 = hewan, ~0.75 = manusia)."""
     blink = (t % 3.0) < 0.12
-    for ex in (-16, 16):
+    lw = max(2, int(3 * s))
+    for sign in (-1, 1):
+        ex = cx + sign * 16 * s
+        ey = cy - 8 * s
         if blink:
-            d.line([(cx + ex - 7, cy - 8), (cx + ex + 7, cy - 8)], fill="black", width=3)
+            d.line([(ex - 7 * s, ey), (ex + 7 * s, ey)], fill="black", width=lw)
         else:
-            r = 11 if emotion == "surprised" else 9
-            d.ellipse([cx + ex - r, cy - 8 - r, cx + ex + r, cy - 8 + r], fill="white", outline="black")
-            d.ellipse([cx + ex - 4, cy - 12, cx + ex + 4, cy - 4], fill="black")
+            r = (11 if emotion == "surprised" else 9) * s
+            d.ellipse([ex - r, ey - r, ex + r, ey + r], fill="white", outline="black")
+            p = 4 * s
+            d.ellipse([ex - p, ey - p, ex + p, ey + p], fill="black")
     if emotion == "happy":
-        d.arc([cx - 18, cy + 2, cx + 18, cy + 28], 10, 170, fill="black", width=3)
+        d.arc([cx - 18 * s, cy + 2 * s, cx + 18 * s, cy + 28 * s], 10, 170, fill="black", width=lw)
     elif emotion == "sad":
-        d.arc([cx - 14, cy + 14, cx + 14, cy + 34], 190, 350, fill="black", width=3)
-        d.ellipse([cx + 20, cy + 2, cx + 26, cy + 14], fill=(100, 180, 255))
+        d.arc([cx - 14 * s, cy + 14 * s, cx + 14 * s, cy + 34 * s], 190, 350, fill="black", width=lw)
+        d.ellipse([cx + 20 * s, cy + 2 * s, cx + 26 * s, cy + 14 * s], fill=(100, 180, 255))
     elif emotion == "surprised":
-        d.ellipse([cx - 8, cy + 10, cx + 8, cy + 30], fill="black")
+        d.ellipse([cx - 8 * s, cy + 10 * s, cx + 8 * s, cy + 30 * s], fill="black")
     else:  # angry
-        d.line([(cx - 26, cy - 24), (cx - 8, cy - 16)], fill="black", width=4)
-        d.line([(cx + 26, cy - 24), (cx + 8, cy - 16)], fill="black", width=4)
-        d.line([(cx - 12, cy + 18), (cx + 12, cy + 18)], fill="black", width=3)
+        d.line([(cx - 26 * s, cy - 24 * s), (cx - 8 * s, cy - 16 * s)], fill="black", width=lw + 1)
+        d.line([(cx + 26 * s, cy - 24 * s), (cx + 8 * s, cy - 16 * s)], fill="black", width=lw + 1)
+        d.line([(cx - 12 * s, cy + 18 * s), (cx + 12 * s, cy + 18 * s)], fill="black", width=lw)
 
 
-def _character(d, scene, lt):
-    body = COLORS[scene["color"]]
-    action, emotion = scene["action"], scene["emotion"]
+# ---------------------------------------------------------------- gerak
+
+def _motion(scene, lt):
+    action = scene["action"]
     x, y = W / 2, GROUND_Y
     arm_up = 0.0
-
+    swing = 0.0
     if action == "walk":
         x = _lerp(110, W - 110, lt / SCENE_SEC)
         y -= abs(math.sin(lt * 6)) * 8
+        swing = math.sin(lt * 8) * 8
     elif action == "jump":
         y -= abs(math.sin(math.pi * lt * 0.9)) * 70
     elif action == "wave":
         arm_up = math.sin(lt * 8)
     else:
         y -= math.sin(lt * 2) * 3  # napas
+    return x, y, arm_up, swing
 
-    # bayangan
-    shadow_w = 55 - (GROUND_Y - y) * 0.25
-    d.ellipse([x - shadow_w, GROUND_Y - 6, x + shadow_w, GROUND_Y + 10], fill=(0, 0, 0, 70))
-    # kaki
-    swing = math.sin(lt * 8) * 8 if action == "walk" else 0
+
+# ---------------------------------------------------------------- hewan
+
+def _ears(d, x, y, body, kind):
+    for dx in (-38, 38):
+        if kind == "bunny":
+            d.ellipse([x + dx - 12, y - 195, x + dx + 12, y - 118], fill=body, outline=LINE, width=3)
+            d.ellipse([x + dx - 5, y - 185, x + dx + 5, y - 130], fill=(255, 190, 200))
+        elif kind == "bear":
+            d.ellipse([x + dx - 17, y - 152, x + dx + 17, y - 118], fill=body, outline=LINE, width=3)
+            d.ellipse([x + dx - 8, y - 144, x + dx + 8, y - 126], fill=(230, 180, 150))
+        elif kind == "frog":
+            d.ellipse([x + dx - 18, y - 158, x + dx + 18, y - 122], fill=body, outline=LINE, width=3)
+        else:  # cat
+            d.polygon([(x + dx - 14, y - 125), (x + dx, y - 160), (x + dx + 14, y - 125)],
+                      fill=body, outline=LINE)
+
+
+def _extras(d, cx, cy, kind):
+    """Hidung, kumis, gigi, dll. sesuai jenis hewan."""
+    if kind == "cat":
+        d.polygon([(cx - 5, cy + 4), (cx + 5, cy + 4), (cx, cy + 11)], fill=(255, 120, 150))
+        for s in (-1, 1):
+            d.line([(cx + s * 22, cy + 6), (cx + s * 50, cy)], fill="black", width=2)
+            d.line([(cx + s * 22, cy + 12), (cx + s * 50, cy + 14)], fill="black", width=2)
+    elif kind == "bunny":
+        d.ellipse([cx - 5, cy + 2, cx + 5, cy + 9], fill=(255, 120, 150))
+        d.rectangle([cx - 5, cy + 26, cx + 5, cy + 36], fill="white", outline="black")
+    elif kind == "bear":
+        d.ellipse([cx - 20, cy + 2, cx + 20, cy + 30], fill=(235, 200, 160), outline=LINE)
+        d.ellipse([cx - 6, cy + 5, cx + 6, cy + 13], fill=(60, 40, 30))
+    elif kind == "frog":
+        for s in (-1, 1):
+            d.ellipse([cx + s * 30 - 5, cy + 10, cx + s * 30 + 5, cy + 20], fill=(255, 150, 150))
+
+
+def _animal(d, scene, x, y, arm_up, swing, lt):
+    body = COLORS[scene["color"]]
+    kind = scene["character"]
     for dx, s in ((-18, swing), (18, -swing)):
         d.line([(x + dx, y - 20), (x + dx + s, y)], fill=(60, 40, 40), width=8)
-    # badan + kepala (blob besar)
-    d.ellipse([x - 55, y - 140, x + 55, y - 10], fill=body, outline=(40, 40, 40), width=3)
-    # telinga
-    for dx in (-38, 38):
-        d.polygon([(x + dx - 14, y - 125), (x + dx, y - 160), (x + dx + 14, y - 125)],
-                  fill=body, outline=(40, 40, 40))
-    # lengan
+    d.ellipse([x - 55, y - 140, x + 55, y - 10], fill=body, outline=LINE, width=3)
+    _ears(d, x, y, body, kind)
     ay = y - 70
     d.line([(x - 52, ay), (x - 82, ay + 20 - 40 * max(0, arm_up))], fill=body, width=10)
     d.line([(x + 52, ay), (x + 82, ay + 20)], fill=body, width=10)
-    # perut
     d.ellipse([x - 28, y - 60, x + 28, y - 18], fill=tuple(min(255, c + 40) for c in body))
-    _face(d, x, y - 95, emotion, lt)
+    _face(d, x, y - 95, scene["emotion"], lt)
+    _extras(d, x, y - 95, kind)
+
+
+# ---------------------------------------------------------------- manusia
+
+def _human(d, scene, x, y, arm_up, swing, lt):
+    kind = scene["character"]
+    outfit = COLORS[scene["color"]]
+    skin = SKINS[scene.get("skin", "tan")]
+    hair = HAIRS[scene.get("hair", "black")]
+    kid = kind in ("boy", "girl")
+    female = kind in ("girl", "woman")
+    r = 30 if kid else 26  # anak: kepala lebih besar
+    hx, hy = x, y - 138
+    pants = (55, 65, 110)
+    shoe = (50, 40, 40)
+
+    # rambut panjang (di belakang kepala & badan)
+    if female:
+        d.rounded_rectangle([hx - r - 5, hy - r, hx + r + 5, hy + r + 30], 18,
+                            fill=hair, outline=LINE, width=2)
+
+    # kaki
+    hip = y - (45 if female else 55)
+    for dx, s in ((-11, swing), (11, -swing)):
+        fx = x + dx + s
+        d.line([(x + dx, hip), (fx, y - 8)], fill=skin if female else pants, width=11)
+        d.ellipse([fx - 12, y - 10, fx + 12, y + 3], fill=shoe)
+
+    # badan
+    if female:  # gaun
+        d.polygon([(x - 26, y - 112), (x + 26, y - 112), (x + 42, y - 42), (x - 42, y - 42)],
+                  fill=outfit, outline=LINE)
+    else:
+        d.rounded_rectangle([x - 27, y - 112, x + 27, y - 52], 10, fill=outfit, outline=LINE, width=2)
+
+    # lengan + tangan
+    lh = (x - 42 - swing, y - 62)
+    rh = (x + 42 + swing, y - 62)
+    if scene["action"] == "wave":
+        rh = (x + 48 + 10 * arm_up, y - 142)
+    for (sx, hand) in ((x - 26, lh), (x + 26, rh)):
+        d.line([(sx, y - 104), hand], fill=outfit, width=11)
+        d.ellipse([hand[0] - 7, hand[1] - 7, hand[0] + 7, hand[1] + 7], fill=skin, outline=LINE)
+
+    # leher, kepala, telinga
+    d.rectangle([x - 6, y - 118, x + 6, y - 106], fill=skin)
+    for s in (-1, 1):
+        d.ellipse([hx + s * r - 5, hy - 3, hx + s * r + 5, hy + 9], fill=skin, outline=LINE)
+    d.ellipse([hx - r, hy - r, hx + r, hy + r], fill=skin, outline=LINE, width=2)
+
+    # pipi merona
+    for s in (-1, 1):
+        d.ellipse([hx + s * 18 - 6, hy + 8, hx + s * 18 + 6, hy + 17], fill=(255, 130, 130, 110))
+
+    # rambut atas (poni)
+    start, end = (192, 348) if female else (200, 340)
+    d.chord([hx - r - 2, hy - r - 3, hx + r + 2, hy + r + 1], start, end, fill=hair, outline=LINE, width=2)
+    if kind == "girl":  # pita
+        d.ellipse([hx + r - 16, hy - r - 6, hx + r + 4, hy - r + 8], fill=(255, 100, 150), outline=LINE)
+    elif kind == "woman":  # sanggul
+        d.ellipse([hx - 11, hy - r - 16, hx + 11, hy - r + 3], fill=hair, outline=LINE, width=2)
+
+    fy = hy + 5
+    _face(d, hx, fy, scene["emotion"], lt, s=0.75)
+
+    if kind == "man":  # kacamata
+        for s in (-1, 1):
+            cx = hx + s * 12
+            d.ellipse([cx - 9, fy - 15, cx + 9, fy + 3], outline=LINE, width=2)
+        d.line([(hx - 3, fy - 7), (hx + 3, fy - 7)], fill=LINE, width=2)
+
+
+# ---------------------------------------------------------------- karakter
+
+def _character(d, scene, lt):
+    x, y, arm_up, swing = _motion(scene, lt)
+    shadow_w = 55 - (GROUND_Y - y) * 0.25
+    d.ellipse([x - shadow_w, GROUND_Y - 6, x + shadow_w, GROUND_Y + 10], fill=(0, 0, 0, 70))
+    if scene.get("character") in HUMANS:
+        _human(d, scene, x, y, arm_up, swing, lt)
+    else:
+        _animal(d, scene, x, y, arm_up, swing, lt)
 
 
 def _subtitle(img: Image.Image, text: str) -> Image.Image:
@@ -170,17 +294,37 @@ def make_frame_factory(scenes):
     return make_frame
 
 
-def _build_audio(scenes, tmpdir):
-    """Narasi per adegan via gTTS. Return None kalau gagal (video tetap dibuat tanpa suara)."""
+# ---------------------------------------------------------------- suara
+
+def _tts(text: str, path: str):
+    """Suara neural Microsoft Edge (gratis). Kalau gagal, pakai gTTS."""
+    voice = os.getenv("TTS_VOICE", "id-ID-GadisNeural")  # pria: id-ID-ArdiNeural
+    pitch = os.getenv("TTS_PITCH", "+15Hz")  # makin tinggi makin "kartun"
+    rate = os.getenv("TTS_RATE", "+5%")
     try:
-        from gtts import gTTS
+        import asyncio
+
+        import edge_tts
+
+        asyncio.run(edge_tts.Communicate(text, voice, rate=rate, pitch=pitch).save(path))
+        if os.path.getsize(path) > 0:
+            return
+    except Exception:
+        log.warning("edge-tts gagal, pakai gTTS", exc_info=True)
+    from gtts import gTTS
+
+    gTTS(text=text, lang=os.getenv("TTS_LANG", "id")).save(path)
+
+
+def _build_audio(scenes, tmpdir):
+    """Narasi per adegan. Return None kalau gagal (video tetap dibuat tanpa suara)."""
+    try:
         from moviepy.editor import AudioFileClip, CompositeAudioClip
 
-        lang = os.getenv("TTS_LANG", "id")
         clips = []
         for i, s in enumerate(scenes):
             path = os.path.join(tmpdir, f"narasi_{i}.mp3")
-            gTTS(text=s["narration"], lang=lang).save(path)
+            _tts(s["narration"], path)
             c = AudioFileClip(path)
             if c.duration > SCENE_SEC - 0.5:
                 c = c.subclip(0, SCENE_SEC - 0.5)
