@@ -1,8 +1,12 @@
-"""Membuat naskah 6 adegan (6 x 10 detik = 60 detik) dari ide pengguna."""
+"""Membuat naskah 6 adegan (6 x 10 detik = 60 detik) dari ide pengguna.
+
+Memakai Google Gemini (ada tier gratis). Tanpa GEMINI_API_KEY, dipakai naskah template.
+"""
 import json
 import logging
 import os
 import re
+import urllib.request
 
 log = logging.getLogger("story")
 
@@ -59,27 +63,36 @@ def fallback_script(idea: str) -> list[dict]:
     ]
 
 
+def _call_gemini(idea: str, key: str) -> str:
+    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    body = {
+        "systemInstruction": {"parts": [{"text": SYSTEM}]},
+        "contents": [{"role": "user", "parts": [{"text": idea}]}],
+        "generationConfig": {"responseMimeType": "application/json"},
+    }
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(body).encode(),
+        headers={"Content-Type": "application/json", "x-goog-api-key": key},
+    )
+    with urllib.request.urlopen(req, timeout=60) as r:
+        data = json.load(r)
+    return data["candidates"][0]["content"]["parts"][0]["text"]
+
+
 def generate_script(idea: str) -> list[dict]:
-    key = os.getenv("ANTHROPIC_API_KEY")
+    key = os.getenv("GEMINI_API_KEY")
     if not key:
-        log.warning("ANTHROPIC_API_KEY kosong, pakai naskah fallback")
+        log.warning("GEMINI_API_KEY kosong, pakai naskah template")
         return fallback_script(idea)
     try:
-        import anthropic
-
-        client = anthropic.Anthropic(api_key=key)
-        msg = client.messages.create(
-            model=os.getenv("CLAUDE_MODEL", "claude-sonnet-5-5"),
-            max_tokens=1500,
-            system=SYSTEM,
-            messages=[{"role": "user", "content": idea}],
-        )
-        text = msg.content[0].text
+        text = _call_gemini(idea, key)
         data = json.loads(re.search(r"\{.*\}", text, re.S).group(0))
         scenes = [_clean(s) for s in data["scenes"][:SCENES]]
         while len(scenes) < SCENES:
             scenes.append(scenes[-1])
         return scenes
     except Exception:
-        log.exception("Gagal membuat naskah via API, pakai fallback")
+        log.exception("Gagal membuat naskah via Gemini, pakai template")
         return fallback_script(idea)
