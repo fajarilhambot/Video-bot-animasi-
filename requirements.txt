@@ -1,0 +1,7 @@
+python-telegram-bot>=21.0,<22
+moviepy==1.0.3
+Pillow>=10.0
+numpy>=1.26,<2.0
+gTTS>=2.5
+anthropic>=0.40
+python-dotenv>=1.0

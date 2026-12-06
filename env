@@ -1,0 +1,10 @@
+# Token dari @BotFather
+TELEGRAM_BOT_TOKEN=isi_token_bot_disini
+
+# Opsional: untuk naskah cerita otomatis (tanpa ini pakai template sederhana)
+ANTHROPIC_API_KEY=
+
+# Opsional
+CLAUDE_MODEL=claude-sonnet-5-5
+TTS_LANG=id
+MAX_CONCURRENT_RENDERS=1
